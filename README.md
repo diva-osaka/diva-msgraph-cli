@@ -84,8 +84,19 @@ d-msgraph mail list -n 10
 # JSON形式で出力
 d-msgraph mail list --format json
 
-# メールの詳細を表示
+# メールの詳細を表示（添付があればファイル名・種類・サイズの一覧も表示）
 d-msgraph mail read <messageId>
+
+# 添付ファイルの一覧
+d-msgraph mail attachments <messageId>
+
+# 添付ファイルを指定フォルダーへ保存（フォルダーがなければ作成）
+d-msgraph mail attachments <messageId> --save ./attachments
+
+# 1つだけ保存 / 本文に埋め込まれた画像も保存 / サイズ上限（MB、既定 25）
+d-msgraph mail attachments <messageId> --save ./attachments --id <attachmentId>
+d-msgraph mail attachments <messageId> --save ./attachments --include-inline
+d-msgraph mail attachments <messageId> --save ./attachments --max-size 50
 
 # メールを送信
 d-msgraph mail send -t user@example.com -s "件名" -b "本文"

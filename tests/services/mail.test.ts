@@ -230,4 +230,36 @@ describe('MailService', () => {
       );
     });
   });
+  describe('listAttachments', () => {
+    it('should request the attachment list without content', async () => {
+      const items = [{ id: 'a1', name: 'x.pdf', contentType: 'application/pdf', size: 10, isInline: false }];
+      mockGet.mockResolvedValue({ value: items });
+
+      const result = await mailService.listAttachments('msg1');
+
+      expect(mockApi).toHaveBeenCalledWith('/me/messages/msg1/attachments');
+      expect(mockSelect).toHaveBeenCalledWith('id,name,contentType,size,isInline');
+      expect(result).toEqual(items);
+    });
+
+    it('should reject an empty message ID', async () => {
+      await expect(mailService.listAttachments(' ')).rejects.toThrow('Message ID cannot be empty.');
+    });
+  });
+
+  describe('getAttachment', () => {
+    it('should fetch a single attachment', async () => {
+      const item = { id: 'a1', name: 'x.pdf', contentBytes: 'AAAA' };
+      mockGet.mockResolvedValue(item);
+
+      const result = await mailService.getAttachment('msg1', 'a1');
+
+      expect(mockApi).toHaveBeenCalledWith('/me/messages/msg1/attachments/a1');
+      expect(result).toEqual(item);
+    });
+
+    it('should reject an empty attachment ID', async () => {
+      await expect(mailService.getAttachment('msg1', '')).rejects.toThrow('Attachment ID cannot be empty.');
+    });
+  });
 });

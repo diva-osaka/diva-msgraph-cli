@@ -1,8 +1,11 @@
 import { Command } from 'commander';
 import { MailService } from '../services/mail';
-import { handleError } from '../utils/errors';
-import { formatMailList, formatMailDetail } from '../utils/format';
-import { FormatType } from '../types';
+import * as fs from 'fs';
+import * as path from 'path';
+import { GraphCliError, handleError } from '../utils/errors';
+import { formatMailList, formatMailDetail, formatAttachmentLines, attachmentKind } from '../utils/format';
+import { resolveSavePath, formatSize } from '../utils/attachment';
+import { FormatType, MailAttachment } from '../types';
 
 async function loadChalk() {
   return (await import('chalk')).default;
@@ -61,12 +64,114 @@ export function createMailCommand(): Command {
       try {
         const mailService = new MailService();
         const message = await mailService.readMessage(messageId);
+        const attachments = message.hasAttachments
+          ? await mailService.listAttachments(messageId)
+          : undefined;
         spinner.stop();
 
-        const output = await formatMailDetail(message, options.format as FormatType);
+        const output = await formatMailDetail(message, options.format as FormatType, attachments);
         console.log(output);
       } catch (error) {
         spinner.fail('Failed to fetch message.');
+        handleError(error, verbose);
+        process.exitCode = 1;
+      }
+    });
+
+  mail
+    .command('attachments <messageId>')
+    .description('List the attachments of a message, or save them with --save')
+    .option('--save <dir>', 'Save file attachments into this directory (created if missing)')
+    .option('--id <attachmentId>', 'Only this attachment')
+    .option('--include-inline', 'Also save inline attachments (images embedded in the body)')
+    .option('--max-size <mb>', 'Skip attachments larger than this many MB', '25')
+    .option('--format <format>', 'Output format (text, json)', 'text')
+    .action(async (messageId: string, options) => {
+      const verbose = mail.parent?.opts().verbose;
+      const ora = await loadOra();
+      const spinner = ora('Fetching attachments...').start();
+
+      try {
+        const maxBytes = Number(options.maxSize) * 1024 * 1024;
+        if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+          throw new GraphCliError('--max-size must be a positive number of MB.', 'InvalidOption');
+        }
+
+        const mailService = new MailService();
+        let attachments = await mailService.listAttachments(messageId);
+        if (options.id) {
+          attachments = attachments.filter((a) => a.id === options.id);
+          if (attachments.length === 0) {
+            throw new GraphCliError('No attachment with that ID on this message.', 'AttachmentNotFound');
+          }
+        }
+
+        if (!options.save) {
+          spinner.stop();
+          if (options.format === 'json') {
+            console.log(JSON.stringify(attachments, null, 2));
+          } else if (attachments.length === 0) {
+            const chalk = await loadChalk();
+            console.log(chalk.yellow('No attachments.'));
+          } else {
+            console.log(formatAttachmentLines(attachments).join('\n'));
+          }
+          return;
+        }
+
+        const dir = path.resolve(options.save);
+        fs.mkdirSync(dir, { recursive: true });
+        const taken = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase()));
+
+        const results: Array<{ name: string; status: 'saved' | 'skipped'; path?: string; size?: number; reason?: string }> = [];
+        const skip = (a: MailAttachment, reason: string) =>
+          results.push({ name: a.name, status: 'skipped', reason });
+
+        for (const a of attachments) {
+          if (attachmentKind(a) !== 'file') {
+            skip(a, `${attachmentKind(a)} attachment (not a file)`);
+            continue;
+          }
+          if (a.isInline && !options.includeInline && !options.id) {
+            skip(a, 'inline (use --include-inline)');
+            continue;
+          }
+          if ((a.size || 0) > maxBytes) {
+            skip(a, `larger than ${options.maxSize} MB (${formatSize(a.size)})`);
+            continue;
+          }
+          const full = await mailService.getAttachment(messageId, a.id);
+          if (!full.contentBytes) {
+            skip(a, 'no content returned');
+            continue;
+          }
+          const data = Buffer.from(full.contentBytes, 'base64');
+          if (data.length > maxBytes) {
+            skip(a, `larger than ${options.maxSize} MB (${formatSize(data.length)})`);
+            continue;
+          }
+          const target = resolveSavePath(dir, a.name, taken);
+          fs.writeFileSync(target, data, { flag: 'wx' });
+          results.push({ name: a.name, status: 'saved', path: target, size: data.length });
+        }
+        spinner.stop();
+
+        if (options.format === 'json') {
+          console.log(JSON.stringify(results, null, 2));
+        } else if (results.length === 0) {
+          const chalk = await loadChalk();
+          console.log(chalk.yellow('No attachments.'));
+        } else {
+          for (const r of results) {
+            console.log(
+              r.status === 'saved'
+                ? `saved    ${r.path}  (${formatSize(r.size || 0)})`
+                : `skipped  ${r.name}  - ${r.reason}`
+            );
+          }
+        }
+      } catch (error) {
+        spinner.fail('Failed to fetch attachments.');
         handleError(error, verbose);
         process.exitCode = 1;
       }

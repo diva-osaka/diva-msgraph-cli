@@ -1,5 +1,5 @@
 import { getGraphClient } from './graph-client';
-import { MailMessage, MailListOptions } from '../types';
+import { MailMessage, MailListOptions, MailAttachment } from '../types';
 import { parseSinceOption } from '../utils/date';
 import { GraphCliError } from '../utils/errors';
 
@@ -45,6 +45,32 @@ export class MailService {
       .api(`/me/messages/${messageId}`)
       .get();
     return message as MailMessage;
+  }
+
+  async listAttachments(messageId: string): Promise<MailAttachment[]> {
+    if (!messageId || !messageId.trim()) {
+      throw new GraphCliError('Message ID cannot be empty.', 'InvalidMessageId');
+    }
+    const client = await getGraphClient();
+    const response = await client
+      .api(`/me/messages/${messageId}/attachments`)
+      .select('id,name,contentType,size,isInline')
+      .get();
+    return response.value as MailAttachment[];
+  }
+
+  async getAttachment(messageId: string, attachmentId: string): Promise<MailAttachment> {
+    if (!messageId || !messageId.trim()) {
+      throw new GraphCliError('Message ID cannot be empty.', 'InvalidMessageId');
+    }
+    if (!attachmentId || !attachmentId.trim()) {
+      throw new GraphCliError('Attachment ID cannot be empty.', 'InvalidAttachmentId');
+    }
+    const client = await getGraphClient();
+    const attachment = await client
+      .api(`/me/messages/${messageId}/attachments/${attachmentId}`)
+      .get();
+    return attachment as MailAttachment;
   }
 
   async sendMessage(
