@@ -64,10 +64,21 @@ export function createMailCommand(): Command {
       try {
         const mailService = new MailService();
         const message = await mailService.readMessage(messageId);
-        const attachments = message.hasAttachments
-          ? await mailService.listAttachments(messageId)
-          : undefined;
+        // hasAttachments is false for inline-only messages, so always ask.
+        // A failure here must not hide the body that was already fetched.
+        let attachments: MailAttachment[] | undefined;
+        let attachmentError: unknown;
+        try {
+          attachments = await mailService.listAttachments(messageId);
+        } catch (error) {
+          attachmentError = error;
+        }
         spinner.stop();
+        if (attachmentError) {
+          const chalk = await loadChalk();
+          const reason = attachmentError instanceof Error ? attachmentError.message : String(attachmentError);
+          console.error(chalk.yellow(`Warning: could not list attachments (${reason}).`));
+        }
 
         const output = await formatMailDetail(message, options.format as FormatType, attachments);
         console.log(output);
@@ -123,9 +134,11 @@ export function createMailCommand(): Command {
         fs.mkdirSync(dir, { recursive: true });
         const taken = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase()));
 
-        const results: Array<{ name: string; status: 'saved' | 'skipped'; path?: string; size?: number; reason?: string }> = [];
+        const results: Array<{ name: string; status: 'saved' | 'skipped' | 'failed'; path?: string; size?: number; reason?: string }> = [];
         const skip = (a: MailAttachment, reason: string) =>
           results.push({ name: a.name, status: 'skipped', reason });
+        const fail = (a: MailAttachment, reason: string) =>
+          results.push({ name: a.name, status: 'failed', reason });
 
         for (const a of attachments) {
           if (attachmentKind(a) !== 'file') {
@@ -140,7 +153,15 @@ export function createMailCommand(): Command {
             skip(a, `larger than ${options.maxSize} MB (${formatSize(a.size)})`);
             continue;
           }
-          const full = await mailService.getAttachment(messageId, a.id);
+          // One attachment that cannot be fetched must not stop the others,
+          // and what was already saved still has to be reported.
+          let full: MailAttachment;
+          try {
+            full = await mailService.getAttachment(messageId, a.id);
+          } catch (fetchError) {
+            fail(a, `could not fetch: ${fetchError instanceof Error ? fetchError.message : String(fetchError)}`);
+            continue;
+          }
           // An empty file has contentBytes === '', which is still valid content.
           if (typeof full.contentBytes !== 'string') {
             skip(a, 'no content returned');
@@ -157,7 +178,7 @@ export function createMailCommand(): Command {
             fs.writeFileSync(target, data, { flag: 'wx' });
             results.push({ name: a.name, status: 'saved', path: target, size: data.length });
           } catch (writeError) {
-            skip(a, `could not write: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
+            fail(a, `could not write: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
           }
         }
         spinner.stop();
@@ -172,9 +193,12 @@ export function createMailCommand(): Command {
             console.log(
               r.status === 'saved'
                 ? `saved    ${r.path}  (${formatSize(r.size || 0)})`
-                : `skipped  ${r.name}  - ${r.reason}`
+                : `${r.status.padEnd(8)} ${r.name}  - ${r.reason}`
             );
           }
+        }
+        if (results.some((r) => r.status === 'failed')) {
+          process.exitCode = 1;
         }
       } catch (error) {
         spinner.fail('Failed to fetch attachments.');

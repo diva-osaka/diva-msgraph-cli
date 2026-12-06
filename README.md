@@ -84,7 +84,7 @@ d-msgraph mail list -n 10
 # JSON形式で出力
 d-msgraph mail list --format json
 
-# メールの詳細を表示（添付があればファイル名・種類・サイズの一覧も表示）
+# メールの詳細を表示（添付があればファイル名・種類・サイズの一覧も表示。本文に埋め込まれた画像は inline と表示）
 d-msgraph mail read <messageId>
 
 # 添付ファイルの一覧
