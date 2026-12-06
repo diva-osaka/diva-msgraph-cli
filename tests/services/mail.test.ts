@@ -242,6 +242,18 @@ describe('MailService', () => {
       expect(result).toEqual(items);
     });
 
+    it('should follow next links and return every page', async () => {
+      const next = 'https://graph.microsoft.com/v1.0/me/messages/msg1/attachments?$skip=10';
+      mockGet
+        .mockResolvedValueOnce({ value: [{ id: 'a1' }], '@odata.nextLink': next })
+        .mockResolvedValueOnce({ value: [{ id: 'a2' }] });
+
+      const result = await mailService.listAttachments('msg1');
+
+      expect(mockApi).toHaveBeenNthCalledWith(2, next);
+      expect(result.map((a) => a.id)).toEqual(['a1', 'a2']);
+    });
+
     it('should reject an empty message ID', async () => {
       await expect(mailService.listAttachments(' ')).rejects.toThrow('Message ID cannot be empty.');
     });

@@ -3,6 +3,8 @@ import { MailMessage, MailListOptions, MailAttachment } from '../types';
 import { parseSinceOption } from '../utils/date';
 import { GraphCliError } from '../utils/errors';
 
+const MAX_ATTACHMENT_PAGES = 50;
+
 export class MailService {
   async listMessages(options: MailListOptions & { since?: string }): Promise<MailMessage[]> {
     const client = await getGraphClient();
@@ -52,11 +54,22 @@ export class MailService {
       throw new GraphCliError('Message ID cannot be empty.', 'InvalidMessageId');
     }
     const client = await getGraphClient();
-    const response = await client
+    let response = await client
       .api(`/me/messages/${messageId}/attachments`)
       .select('id,name,contentType,size,isInline')
       .get();
-    return response.value as MailAttachment[];
+    const attachments: MailAttachment[] = [...(response.value || [])];
+    // Graph may split the collection into pages; follow every next link.
+    let pages = 1;
+    while (response['@odata.nextLink']) {
+      if (pages >= MAX_ATTACHMENT_PAGES) {
+        throw new GraphCliError('Too many attachment pages.', 'TooManyAttachments');
+      }
+      response = await client.api(response['@odata.nextLink']).get();
+      attachments.push(...(response.value || []));
+      pages += 1;
+    }
+    return attachments;
   }
 
   async getAttachment(messageId: string, attachmentId: string): Promise<MailAttachment> {
