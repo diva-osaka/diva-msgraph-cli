@@ -1,7 +1,10 @@
 import * as path from 'path';
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-const MAX_NAME_LENGTH = 150;
+// Most filesystems allow 255 bytes per name. Stay well below so the
+// " (2)" style suffix added on a name collision still fits.
+const MAX_NAME_BYTES = 200;
+const MAX_EXT_BYTES = 20;
 
 /**
  * Turn an attachment name from a mail (untrusted) into a file name that is
@@ -22,11 +25,26 @@ export function sanitizeFileName(name: string | undefined | null): string {
   if (WINDOWS_RESERVED.test(base)) {
     base = `_${base}`;
   }
-  if (base.length > MAX_NAME_LENGTH) {
-    const ext = path.extname(base).slice(0, 20);
-    base = base.slice(0, MAX_NAME_LENGTH - ext.length) + ext;
+  if (Buffer.byteLength(base, 'utf8') > MAX_NAME_BYTES) {
+    const ext = truncateToBytes(path.extname(base), MAX_EXT_BYTES);
+    const stem = base.slice(0, base.length - path.extname(base).length);
+    base = truncateToBytes(stem, MAX_NAME_BYTES - Buffer.byteLength(ext, 'utf8')) + ext;
+    base = base.replace(/[.\s]+$/, '') || 'attachment';
   }
   return base;
+}
+
+/** Cut `text` to at most `maxBytes` of UTF-8 without splitting a character. */
+function truncateToBytes(text: string, maxBytes: number): string {
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const size = Buffer.byteLength(ch, 'utf8');
+    if (used + size > maxBytes) break;
+    out += ch;
+    used += size;
+  }
+  return out;
 }
 
 /**

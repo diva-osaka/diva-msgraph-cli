@@ -141,7 +141,8 @@ export function createMailCommand(): Command {
             continue;
           }
           const full = await mailService.getAttachment(messageId, a.id);
-          if (!full.contentBytes) {
+          // An empty file has contentBytes === '', which is still valid content.
+          if (typeof full.contentBytes !== 'string') {
             skip(a, 'no content returned');
             continue;
           }
@@ -150,9 +151,14 @@ export function createMailCommand(): Command {
             skip(a, `larger than ${options.maxSize} MB (${formatSize(data.length)})`);
             continue;
           }
-          const target = resolveSavePath(dir, a.name, taken);
-          fs.writeFileSync(target, data, { flag: 'wx' });
-          results.push({ name: a.name, status: 'saved', path: target, size: data.length });
+          // One file that cannot be written must not stop the others.
+          try {
+            const target = resolveSavePath(dir, a.name, taken);
+            fs.writeFileSync(target, data, { flag: 'wx' });
+            results.push({ name: a.name, status: 'saved', path: target, size: data.length });
+          } catch (writeError) {
+            skip(a, `could not write: ${writeError instanceof Error ? writeError.message : String(writeError)}`);
+          }
         }
         spinner.stop();
 

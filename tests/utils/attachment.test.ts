@@ -38,8 +38,21 @@ describe('sanitizeFileName', () => {
 
   it('shortens very long names but keeps the extension', () => {
     const out = sanitizeFileName('a'.repeat(300) + '.pdf');
-    expect(out.length).toBe(150);
+    expect(Buffer.byteLength(out, 'utf8')).toBe(200);
     expect(out.endsWith('.pdf')).toBe(true);
+  });
+
+  it('limits multibyte names by bytes, not characters', () => {
+    const out = sanitizeFileName('見'.repeat(100) + '.pdf');
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(200);
+    expect(out.endsWith('.pdf')).toBe(true);
+    // No character was cut in half.
+    expect(out).toBe('見'.repeat(65) + '.pdf');
+  });
+
+  it('leaves a short multibyte name alone', () => {
+    const name = '見'.repeat(60) + '.pdf';
+    expect(sanitizeFileName(name)).toBe(name);
   });
 });
 
