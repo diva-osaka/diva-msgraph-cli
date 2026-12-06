@@ -40,6 +40,17 @@ export interface MailMessage {
   hasAttachments: boolean;
 }
 
+export interface MailAttachment {
+  id: string;
+  name: string;
+  contentType: string | null;
+  size: number;
+  isInline: boolean;
+  '@odata.type'?: string;
+  /** Base64 content. Present only when a single file attachment is fetched. */
+  contentBytes?: string;
+}
+
 export interface MailListOptions {
   top?: number;
   skip?: number;

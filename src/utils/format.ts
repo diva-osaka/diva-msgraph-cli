@@ -1,5 +1,6 @@
 import Table from 'cli-table3';
-import { MailMessage, CalendarEvent, FormatType } from '../types';
+import { MailMessage, MailAttachment, CalendarEvent, FormatType } from '../types';
+import { formatSize } from './attachment';
 
 function formatDateTime(isoString: string): string {
   const date = new Date(isoString);
@@ -78,9 +79,29 @@ export async function formatMailList(messages: MailMessage[], format: FormatType
   return table.toString();
 }
 
-export async function formatMailDetail(message: MailMessage, format: FormatType): Promise<string> {
+export function attachmentKind(a: MailAttachment): string {
+  const type = a['@odata.type'] || '';
+  if (type.endsWith('itemAttachment')) return 'item';
+  if (type.endsWith('referenceAttachment')) return 'link';
+  return 'file';
+}
+
+export function formatAttachmentLines(attachments: MailAttachment[]): string[] {
+  return attachments.map((a, i) => {
+    const flags = [attachmentKind(a) !== 'file' ? attachmentKind(a) : '', a.isInline ? 'inline' : '']
+      .filter(Boolean)
+      .join(', ');
+    return `  ${i + 1}. ${a.name || '(no name)'}  [${a.contentType || 'unknown'}, ${formatSize(a.size || 0)}${flags ? `, ${flags}` : ''}]`;
+  });
+}
+
+export async function formatMailDetail(
+  message: MailMessage,
+  format: FormatType,
+  attachments?: MailAttachment[]
+): Promise<string> {
   if (format === 'json') {
-    return JSON.stringify(message, null, 2);
+    return JSON.stringify(attachments ? { ...message, attachments } : message, null, 2);
   }
 
   const chalk = (await import('chalk')).default;
@@ -101,6 +122,7 @@ export async function formatMailDetail(message: MailMessage, format: FormatType)
     `${chalk.bold('Read:')}    ${message.isRead ? 'Yes' : 'No'}`,
     `${chalk.bold('Attach:')}  ${message.hasAttachments ? 'Yes' : 'No'}`,
     `${chalk.bold('ID:')}      ${message.id}`,
+    ...(attachments && attachments.length > 0 ? [chalk.bold('Attachments:'), ...formatAttachmentLines(attachments)] : []),
     '',
     chalk.gray('─'.repeat(60)),
     '',
