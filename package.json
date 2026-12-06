@@ -1,6 +1,6 @@
 {
   "name": "d-msgraph-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Microsoft Graph CLI tool for mail and calendar operations",
   "main": "dist/index.js",
   "bin": {
